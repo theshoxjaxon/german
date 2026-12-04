@@ -15,6 +15,7 @@ import { WfTheme } from './WfTheme';
 import { CrosswordCard } from './Crossword';
 import { BOOKS } from '@/lib/books';
 import { splitTerm } from '@/lib/text';
+import { STUDENT_CLASS_VISIBLE } from '@/lib/student-class';
 import { CHEERS, POS_LABEL, type CardDoc, type CheerKind, type Rating, type StudyData } from '@/lib/types';
 
 const initial = (name: string) => (name.trim()[0] || '?').toUpperCase();
@@ -256,7 +257,7 @@ function Dash({ snap, now, lang, ready, menu, setMenu, pick, goHome, setStage, s
         </div>
       </header>
 
-      {friends.length > 0 && (
+      {STUDENT_CLASS_VISIBLE && friends.length > 0 && (
         <div className="friends">
           {friends.map((f) => (
             <button key={f.id} className="friend" onClick={() => setSheet({ kind: 'ping', id: f.id, name: f.displayName })} aria-label={`Send ${f.displayName} a cheer`}>
@@ -302,7 +303,7 @@ function Dash({ snap, now, lang, ready, menu, setMenu, pick, goHome, setStage, s
           setStage({ heading: deck.toUpperCase(), items, lang });
         }} />}
 
-        <section className="panel" aria-labelledby="class-h">
+        {STUDENT_CLASS_VISIBLE && <section className="panel" aria-labelledby="class-h">
           <div className="sec-head">
             <h2 id="class-h">Your class</h2>
             {classmates.length > 0 && <span className="tiny">{classmates.length} {classmates.length === 1 ? 'classmate' : 'classmates'} · {studiedToday} studied today</span>}
@@ -329,9 +330,9 @@ function Dash({ snap, now, lang, ready, menu, setMenu, pick, goHome, setStage, s
             ))}
           </div>
           {classmates.length > 0 && <span className="note">The week’s XP is 10 per answer. Tap ★ to cheer a classmate once a day.</span>}
-        </section>
+        </section>}
 
-        <section className="panel">
+        {STUDENT_CLASS_VISIBLE && <section className="panel">
           <div className="sec-head"><h2>Card pings</h2><span className="note">Cheers from classmates</span></div>
           {!guest && !cheers.length && <p className="note">No new cheers. Tap ★ next to a classmate to send one.</p>}
           <div className="list">
@@ -343,7 +344,7 @@ function Dash({ snap, now, lang, ready, menu, setMenu, pick, goHome, setStage, s
             ))}
           </div>
           {cheers.length > 0 && <button className="mini" style={{ alignSelf: 'flex-start' }} onClick={() => store.dismissCheers()}>Thanks!</button>}
-        </section>
+        </section>}
       </main>
     </div>
   );
@@ -545,7 +546,7 @@ function Stage({ spec, onClose, setSheet }: { spec: StageSpec; onClose: () => vo
                   {item.word.tags.length > 0 && <div className="tags">{item.word.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
                   <div className="rear-foot">
                     <span className="cap mono" style={{ fontSize: 12, color: 'var(--ink2)' }}>← {pv && fmtSpan(pv.again)} &nbsp; → {pv && fmtSpan(pv.good)}</span>
-                    <button className="mini" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setSheet({ kind: 'ping', id: '', name: '' }); }}>Cheer a friend</button>
+                    {STUDENT_CLASS_VISIBLE && <button className="mini" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); setSheet({ kind: 'ping', id: '', name: '' }); }}>Cheer a friend</button>}
                   </div>
                 </div>
               </div>
@@ -567,7 +568,7 @@ function Stage({ spec, onClose, setSheet }: { spec: StageSpec; onClose: () => vo
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
             <button className="btn-lime" onClick={onClose}>Back to dashboard</button>
-            <button className="btn-ghost" style={{ border: '1px solid var(--line)' }} onClick={() => setSheet({ kind: 'ping', id: '', name: '' })}>Cheer a friend</button>
+            {STUDENT_CLASS_VISIBLE && <button className="btn-ghost" style={{ border: '1px solid var(--line)' }} onClick={() => setSheet({ kind: 'ping', id: '', name: '' })}>Cheer a friend</button>}
           </div>
         </div>
       )}

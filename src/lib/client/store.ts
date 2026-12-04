@@ -20,6 +20,7 @@ import { translateCount } from '../i18n';
 import { deviceLang, rememberLang } from './lang-device';
 import { noteTry, noteVisit } from './visitor';
 import type { Course } from '../courses';
+import { STUDENT_CLASS_VISIBLE } from '../student-class';
 import { DEFAULT_PREFS, type AppData, type CardDoc, type Cheer, type CheerKind, type ClassData, type GuestData, type Me, type Prefs, type Word } from '../types';
 
 export interface Snapshot {
@@ -211,7 +212,7 @@ class Store {
       streak: data.streak ?? null,
       words,
       cards,
-      cheers: data.cheers,
+      cheers: data.cheers ?? [], // the server leaves it out while the class layer is hidden
       classLesson: data.classLesson ?? null,
       course: data.course,
       courses: data.courses,
@@ -427,6 +428,7 @@ class Store {
   /* ---------- class (social) ---------- */
 
   async loadClass(): Promise<void> {
+    if (!STUDENT_CLASS_VISIBLE) return; // other people's data: never requested while hidden
     if (this.snap.classStatus === 'loading') return;
     this.emit({ classStatus: this.snap.classData ? 'ready' : 'loading' });
     try {

@@ -165,10 +165,10 @@ export function SignupForm() {
       <input type="hidden" name="visitor" value={visitor ?? ''} />
       <input type="hidden" name="lang" value={lang} />
       <TextField id="name" label={t('Your name')} defaultValue={state.fields?.name} error={e.name}
-        autoComplete="name" hint={t('Shown to your classmates, e.g. Sardor Aliyev')} required maxLength={40} />
+        autoComplete="name" hint={t('Shown to your friends, e.g. Sardor Aliyev')} required maxLength={40} />
       <TextField id="email" type="email" label={t('Gmail address')} defaultValue={state.fields?.email} error={e.email}
         autoComplete="email" inputMode="email" autoCapitalize="off" autoCorrect="off" spellCheck={false} required maxLength={254}
-        placeholder="name@gmail.com" hint={t('Real Gmail only. We send you a link to confirm it. Your classmates never see it.')} />
+        placeholder="name@gmail.com" hint={t('Real Gmail only. We send you a link to confirm it. Only you can see it.')} />
       <PasswordField id="password" label={t('Password')} autoComplete="new-password" error={e.password} hint={t('At least 8 characters')} />
       <PasswordField id="confirm" label={t('Confirm password')} autoComplete="new-password" error={e.confirm} />
       <FormError message={formError} />

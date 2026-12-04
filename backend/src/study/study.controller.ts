@@ -1,8 +1,9 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { isReason } from '@/lib/study/types';
 import { checkMessage } from '@/lib/study/text';
 import { signupWeek } from '@/lib/study/week';
 import { DAY, HOUR, MIN } from '@/lib/time';
+import { StudentClassGuard } from '@api/common/student-class.guard';
 import { CurrentUser } from '@api/auth/auth.decorators';
 import { TIMEZONE } from '@api/common/db-util';
 import { fail, tooMany } from '@api/common/http-errors';
@@ -14,6 +15,7 @@ import { canStudy, cleanSlots, StudyService } from './study.service';
 const noGroup = () => fail(404, 'That group doesn’t exist.');
 
 /** Study together: weekly groups matched by free hours, their chat, and speaking clubs. */
+@UseGuards(StudentClassGuard)
 @Controller('study')
 export class StudyController {
   constructor(private readonly study: StudyService, private readonly limiter: RateLimiter) {}

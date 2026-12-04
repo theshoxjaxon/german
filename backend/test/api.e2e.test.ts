@@ -11,6 +11,7 @@ import { AppModule } from '../src/app.module';
 import { setDatabase } from '../src/database/db';
 import { SESSION_COOKIE } from '../src/auth/session.service';
 import { AuthRepository } from '../src/auth/auth.repository';
+import { CheersRepository } from '../src/cheers/cheers.repository';
 import { UsersRepository } from '../src/users/users.repository';
 import { floodLimit, securityHeaders } from '../src/common/security';
 
@@ -54,6 +55,56 @@ afterAll(async () => {
 
 const http = () => request(app.getHttpServer());
 
+/** Rule P0: nobody sees another user unless they are accepted friends. The old class layer is hidden from students. */
+describe('the old class layer is hidden from students', () => {
+  it('leaves no other user in a student’s state, and answers the class, cheers and study routes with a 404', async () => {
+    const a = await signInAs('p0-ayla@example.com', 'student');
+    const b = await signInAs('p0-bekzod@example.com', 'student');
+    const meA = (await http().get('/api/me').set('Cookie', a)).body.me;
+    const meB = (await http().get('/api/me').set('Cookie', b)).body.me;
+    // B cheers A on the old cheers table: A's payload must still not carry it (or B's name)
+    expect(await app.get(CheersRepository).sendCheer(meB.id, meA.id, 'keep-going', meA.courseId)).toBe('ok');
+
+    const state = await http().get('/api/state').set('Cookie', a);
+    expect(state.status).toBe(200);
+    expect(state.body).not.toHaveProperty('members');
+    expect(state.body.cheers).toEqual([]); // old cached clients read cheers.length
+    const raw = JSON.stringify(state.body);
+    for (const other of [meB.id, meB.displayName, 'p0-bekzod']) expect(raw).not.toContain(other);
+
+    const target = await http().post('/api/cheers').set('Cookie', a).send({ to: meB.id, kind: 'keep-going' });
+    expect(target.status).toBe(404);
+    expect(target.body).toEqual({ error: 'Cannot POST /api/cheers' });
+    const signup = await http().put('/api/study/signup').set('Cookie', a).send({ level: 'A1', days: ['mon'] });
+    expect(signup.status).toBe(404);
+    expect(signup.body).toEqual({ error: 'Cannot PUT /api/study/signup' });
+
+    const unknown = await http().get('/api/nothing-here').set('Cookie', a);
+    expect(unknown.status).toBe(404);
+    const routes: [string, string][] = [
+      ['get', '/api/class'], ['post', '/api/cheers'], ['post', '/api/cheers/seen'],
+      ['get', '/api/study'], ['put', '/api/study/signup'], ['delete', '/api/study/signup'],
+      ['get', '/api/study/groups/g1/messages'], ['post', '/api/study/groups/g1/messages'], ['post', '/api/study/clubs/c1/rsvp'],
+    ];
+    for (const [method, path] of routes) {
+      const res = await (http() as unknown as Record<string, (u: string) => request.Test>)[method](path).set('Cookie', a).send({});
+      expect([method, path, res.status]).toEqual([method, path, 404]);
+      expect(res.body).toEqual({ error: `Cannot ${method.toUpperCase()} ${path}` }); // the same shape as an unknown route
+    }
+    expect(unknown.body).toEqual({ error: 'Cannot GET /api/nothing-here' });
+  });
+
+  it('keeps those routes for admins, and the admin pages', async () => {
+    const klass = await http().get('/api/class').set('Cookie', adminCookie);
+    expect(klass.status).toBe(200);
+    expect(Array.isArray(klass.body.members)).toBe(true);
+    expect((await http().get('/api/study').set('Cookie', adminCookie)).status).toBe(200);
+    expect((await http().get('/api/admin/dashboard').set('Cookie', adminCookie)).status).toBe(200);
+    expect((await http().get('/api/admin/study').set('Cookie', adminCookie)).status).toBe(200);
+    expect((await http().get('/api/admin/dashboard').set('Cookie', await signInAs('p0-plain@example.com', 'student'))).status).toBe(403);
+  });
+});
+
 describe('the HTTP layer', () => {
   it('answers errors as { error } and never caches', async () => {
     const res = await http().get('/api/me');
@@ -81,7 +132,8 @@ describe('the HTTP layer', () => {
   });
 
   it('answers a POST with 200 (not Nest’s 201) and an empty handler with { ok: true }', async () => {
-    const seen = await http().post('/api/cheers/seen').set('Cookie', cookie).send({});
+    // (/api/cheers is hidden from students, see 'the old class layer' below: an admin still reaches it)
+    const seen = await http().post('/api/cheers/seen').set('Cookie', adminCookie).send({});
     expect(seen.status).toBe(200);
     expect(seen.body).toEqual({ ok: true });
     const word = await http().put('/api/words/w-mine').set('Cookie', cookie).send({ term: 'der Test', meaning: 'sinov' });

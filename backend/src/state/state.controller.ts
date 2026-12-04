@@ -3,6 +3,7 @@ import { DEFAULT_COURSE, isCourseId, type Course } from '@/lib/courses';
 import { VISITOR_RE } from '@/lib/text';
 import { AiService } from '@api/ai/ai.service';
 import { CurrentUser, OptionalUser, Public } from '@api/auth/auth.decorators';
+import { STUDENT_CLASS_VISIBLE } from '@api/common/student-class.guard';
 import { RateLimiter } from '@api/common/rate-limit.service';
 import { tooMany } from '@api/common/http-errors';
 import { CardsRepository } from '@api/cards/cards.repository';
@@ -49,7 +50,7 @@ export class StateController {
       this.words.listWords(user.id, user.courseId),
       this.cards.listCards(user.id, user.courseId),
       this.cards.getPrefs(user.id),
-      this.cheers.unseenCheers(user.id),
+      STUDENT_CLASS_VISIBLE ? this.cheers.unseenCheers(user.id) : [], // other people's names: hidden (old cached clients still read `cheers.length`)
       this.cards.myStreak(user.id),
       this.courses.listCourses().then((all) => all.map(withTests)),
     ]);
