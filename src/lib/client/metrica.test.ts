@@ -16,8 +16,8 @@ describe('Yandex Metrica', () => {
   });
 
   it('stays off admin, account and password pages', () => {
-    for (const p of ['/admin', '/admin/analytics', '/account', '/reset-password', '/forgot-password']) expect(isExcluded(p)).toBe(true);
-    for (const p of ['/', '/german', '/english', '/login', '/signup', '/s/abc', '/administrator-guide']) expect(isExcluded(p)).toBe(false);
+    for (const p of ['/admin', '/admin/analytics', '/account', '/reset-password', '/forgot-password', '/invite', '/invite/abc', '/u/ali', '/friends', '/friends/add', '/me', '/me/settings']) expect(isExcluded(p)).toBe(true);
+    for (const p of ['/', '/german', '/english', '/login', '/signup', '/s/abc', '/administrator-guide', '/user', '/mentor', '/invitation']) expect(isExcluded(p)).toBe(false);
   });
 
   it('does nothing without a counter id', async () => {

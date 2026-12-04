@@ -19,7 +19,8 @@ export type SheetSpec =
   | { kind: 'csv'; text: string }
   | { kind: 'account' }
   | { kind: 'cheer'; to: string }
-  | { kind: 'course' };
+  | { kind: 'course' }
+  | { kind: 'friends-gate' };
 
 export interface WordsQuery {
   q: string;

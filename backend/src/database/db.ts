@@ -23,7 +23,7 @@ export interface Db {
 }
 
 /** Bump when the schema or the built-in word lists change: every database then runs migrate() once more. */
-const SCHEMA_VERSION = '22'; // 22: Lektion 17–18 (Momente A1.2, Lektion 5–6); 21: Lektion 14–16
+const SCHEMA_VERSION = '24'; // 24: friends hardening (shadow_reason, feed type check, block re-check, function privileges); 23: friends (friend_* tables, xp_days, feed_events); 22: Lektion 17–18 (Momente A1.2, Lektion 5–6); 21: Lektion 14–16
 
 /*
  * Times are milliseconds since 1970 (JavaScript's Date.now()) in BIGINT columns; days are
@@ -356,6 +356,202 @@ CREATE TABLE IF NOT EXISTS grammar_state (
   PRIMARY KEY (user_id, topic)
 );
 
+-- Schema 23: the friends layer. Additive: the old class and cheers tables are untouched.
+-- Every user reference cascades, so deleting a profile removes it from every list, feed and league.
+-- A user's friends settings and handle. Not on users: the legacy users.username column is something else.
+CREATE TABLE IF NOT EXISTS friend_profiles (
+  user_id               text PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+  username              text,                       -- as typed; NULL until the one-time picker is done
+  username_lower        text UNIQUE,                -- case-insensitive uniqueness
+  username_set_at       bigint,                     -- drives the 30-day change cooldown
+  find_mode             text NOT NULL DEFAULT 'all' CHECK (find_mode IN ('all', 'none')),
+  hide_activity         boolean NOT NULL DEFAULT false,
+  league_on             boolean NOT NULL DEFAULT true,
+  avatar_color          smallint NOT NULL DEFAULT 0 CHECK (avatar_color BETWEEN 0 AND 7),
+  invite_nonce          text,                       -- the code is HMAC(secret, user id + nonce): never stored
+  invite_hash           text UNIQUE,                -- SHA-256 of the code
+  invite_regenerated_at bigint,
+  CHECK ((username IS NULL) = (username_lower IS NULL))
+);
+-- Names nobody else may take: a changed-away username (kept for its owner) or a deleted account's
+-- (former_owner NULL). 90 days. No foreign key: the owner may be gone.
+CREATE TABLE IF NOT EXISTS username_reservations (
+  name_lower     text PRIMARY KEY,
+  former_owner   text,
+  reserved_until bigint NOT NULL
+);
+CREATE INDEX IF NOT EXISTS username_reservations_until_idx ON username_reservations (reserved_until);
+-- This whole script runs in one transaction under the advisory lock above, so the function and the
+-- trigger below are replaced atomically, safely with several servers starting at once.
+CREATE OR REPLACE FUNCTION friend_profile_deleted() RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  IF OLD.username_lower IS NOT NULL THEN
+    INSERT INTO username_reservations (name_lower, former_owner, reserved_until)
+    VALUES (OLD.username_lower, NULL, (extract(epoch FROM now()) * 1000)::bigint + 7776000000)
+    ON CONFLICT (name_lower) DO UPDATE SET former_owner = NULL, reserved_until = excluded.reserved_until;
+  END IF;
+  RETURN OLD;
+END $$;
+DROP TRIGGER IF EXISTS friend_profile_deleted ON friend_profiles;
+CREATE TRIGGER friend_profile_deleted AFTER DELETE ON friend_profiles FOR EACH ROW EXECUTE FUNCTION friend_profile_deleted();
+
+-- One row per request attempt. "Active" = pending or declined (a declined request still looks pending
+-- to its sender until it expires); at most one active request per ordered pair. shadow = stored
+-- for the sender only: the receiver never sees it.
+CREATE TABLE IF NOT EXISTS friend_requests (
+  id         text PRIMARY KEY,
+  sender     text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  receiver   text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  state      text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'accepted', 'declined', 'cancelled', 'expired')),
+  shadow     boolean NOT NULL DEFAULT false,
+  shadow_reason text, -- why it is silent; only 'decline_bar' may be lifted by Allow (CHECK added below, so a v23 draft database gets it too)
+  via        text NOT NULL CHECK (via IN ('search', 'link')),
+  created_at bigint NOT NULL,
+  decided_at bigint,
+  expires_at bigint NOT NULL,
+  CHECK (sender <> receiver)
+);
+ALTER TABLE friend_requests ADD COLUMN IF NOT EXISTS shadow_reason text; -- a database that already ran an earlier draft of 23
+ALTER TABLE friend_requests DROP CONSTRAINT IF EXISTS friend_requests_shadow_reason_check;
+ALTER TABLE friend_requests ADD CONSTRAINT friend_requests_shadow_reason_check CHECK (shadow_reason IN ('decline_bar', 'cancel_wait', 'rerequest_cap', 'invite_throttle', 'blocked', 'inbox_full'));
+CREATE UNIQUE INDEX IF NOT EXISTS friend_requests_active_key ON friend_requests (sender, receiver) WHERE state IN ('pending', 'declined');
+CREATE INDEX IF NOT EXISTS friend_requests_inbox_idx ON friend_requests (receiver, created_at DESC) WHERE state = 'pending' AND NOT shadow;
+CREATE INDEX IF NOT EXISTS friend_requests_sent_idx ON friend_requests (sender, created_at DESC);
+CREATE INDEX IF NOT EXISTS friend_requests_expiry_idx ON friend_requests (expires_at) WHERE state IN ('pending', 'declined');
+
+-- The caps are checked and written under per-user advisory locks (taken in a fixed order, so two
+-- requests never deadlock), inside one function: every statement of a function sees the writes of
+-- the one before it, so two racing requests cannot both slip under a cap.
+CREATE OR REPLACE FUNCTION friend_lock_pair(p_a text, p_b text) RETURNS void LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE lo int := least(hashtext('friends:' || p_a), hashtext('friends:' || p_b));
+        hi int := greatest(hashtext('friends:' || p_a), hashtext('friends:' || p_b));
+BEGIN
+  PERFORM pg_advisory_xact_lock(lo);
+  IF hi <> lo THEN PERFORM pg_advisory_xact_lock(hi); END IF;
+END $$;
+
+-- One send. Returns 'ok' or 'outgoing' (the sender already has 20 active requests). A real request
+-- into a full inbox (200) is stored as a shadow instead.
+CREATE OR REPLACE FUNCTION friend_add_request(p_id text, p_sender text, p_receiver text, p_shadow boolean, p_reason text, p_via text, p_now bigint, p_expires bigint, p_ok boolean)
+RETURNS text LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE v_shadow boolean := p_shadow; v_reason text := p_reason;
+BEGIN
+  IF NOT p_ok THEN RETURN 'ok'; END IF;
+  PERFORM friend_lock_pair(p_sender, p_receiver);
+  IF (SELECT count(*) FROM friend_requests WHERE sender = p_sender AND state IN ('pending', 'declined') AND expires_at > p_now) >= 20 THEN RETURN 'outgoing'; END IF;
+  -- a block that landed after the caller looked (before we got the locks) still turns this into a shadow
+  IF NOT v_shadow AND EXISTS (SELECT 1 FROM friend_blocks WHERE (blocker = p_sender AND blocked = p_receiver) OR (blocker = p_receiver AND blocked = p_sender)) THEN
+    v_shadow := true; v_reason := 'blocked';
+  END IF;
+  IF NOT v_shadow AND (SELECT count(*) FROM friend_requests WHERE receiver = p_receiver AND state = 'pending' AND NOT shadow AND expires_at > p_now) >= 200 THEN
+    v_shadow := true; v_reason := 'inbox_full';
+  END IF;
+  INSERT INTO friend_requests (id, sender, receiver, shadow, shadow_reason, via, created_at, expires_at)
+  VALUES (p_id, p_sender, p_receiver, v_shadow, CASE WHEN v_shadow THEN v_reason END, p_via, p_now, p_expires)
+  ON CONFLICT (sender, receiver) WHERE state IN ('pending', 'declined') DO NOTHING;
+  -- sending first lifts a decline bar the receiver had set, and discards the receiver's own shadow request to me
+  UPDATE friend_memory SET allowed = true WHERE sender = p_receiver AND receiver = p_sender;
+  DELETE FROM friend_requests WHERE sender = p_receiver AND receiver = p_sender AND shadow AND state IN ('pending', 'declined');
+  RETURN 'ok';
+END $$;
+
+-- Accept a real pending request to p_me. 'ok', 'unavailable' (any reason, or the sender is full) or 'full' (p_me is).
+CREATE OR REPLACE FUNCTION friend_accept(p_id text, p_me text, p_now bigint, p_cap int) RETURNS text LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE v_sender text;
+BEGIN
+  SELECT sender INTO v_sender FROM friend_requests WHERE id = p_id AND receiver = p_me AND state = 'pending' AND NOT shadow AND expires_at > p_now;
+  IF v_sender IS NULL THEN RETURN 'unavailable'; END IF;
+  PERFORM friend_lock_pair(v_sender, p_me);
+  SELECT sender INTO v_sender FROM friend_requests WHERE id = p_id AND receiver = p_me AND state = 'pending' AND NOT shadow AND expires_at > p_now; -- still so, now that we hold the locks
+  IF v_sender IS NULL THEN RETURN 'unavailable'; END IF;
+  IF (SELECT count(*) FROM friendships WHERE user_a = v_sender OR user_b = v_sender) >= p_cap THEN RETURN 'unavailable'; END IF;
+  IF (SELECT count(*) FROM friendships WHERE user_a = p_me OR user_b = p_me) >= p_cap THEN RETURN 'full'; END IF;
+  UPDATE friend_requests SET state = 'accepted', decided_at = p_now WHERE id = p_id;
+  INSERT INTO friendships (user_a, user_b, created_at) VALUES (least(v_sender, p_me), greatest(v_sender, p_me), p_now) ON CONFLICT DO NOTHING;
+  DELETE FROM friend_requests WHERE sender = p_me AND receiver = v_sender AND state IN ('pending', 'declined');
+  RETURN 'ok';
+END $$;
+
+-- Declines and cancels per ordered pair (sender -> receiver), for the re-request bars.
+CREATE TABLE IF NOT EXISTS friend_memory (
+  sender          text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  receiver        text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  decline_count   integer NOT NULL DEFAULT 0,
+  last_decline_at bigint,
+  last_cancel_at  bigint,
+  allowed         boolean NOT NULL DEFAULT false,   -- the receiver lifted the bar; the next decline clears it
+  PRIMARY KEY (sender, receiver)
+);
+CREATE INDEX IF NOT EXISTS friend_memory_receiver_idx ON friend_memory (receiver);
+
+-- An unordered pair stored once (user_a < user_b); mute flags are per side and viewer-only.
+CREATE TABLE IF NOT EXISTS friendships (
+  user_a     text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  user_b     text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at bigint NOT NULL,                       -- when it was accepted: older feed events stay hidden
+  mute_a     boolean NOT NULL DEFAULT false,        -- user_a muted user_b
+  mute_b     boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (user_a, user_b),
+  CHECK (user_a < user_b)
+);
+CREATE INDEX IF NOT EXISTS friendships_b_idx ON friendships (user_b);
+
+CREATE TABLE IF NOT EXISTS friend_blocks (
+  blocker    text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  blocked    text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at bigint NOT NULL,
+  PRIMARY KEY (blocker, blocked)
+);
+CREATE INDEX IF NOT EXISTS friend_blocks_blocked_idx ON friend_blocks (blocked);
+
+-- The new cheer (the old cheers table is a different thing). One per (from, to, day); deleting the row removes it.
+CREATE TABLE IF NOT EXISTS friend_cheers (
+  from_user  text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  to_user    text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  day        text NOT NULL,
+  created_at bigint NOT NULL,
+  PRIMARY KEY (from_user, day, to_user)             -- the daily quota counts by (from_user, day)
+);
+CREATE INDEX IF NOT EXISTS friend_cheers_to_idx ON friend_cheers (to_user);
+
+-- XP per user and Tashkent day (capped at 300 by addXp). The league sums it per week.
+CREATE TABLE IF NOT EXISTS xp_days (
+  user_id    text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  day        text NOT NULL,
+  xp         integer NOT NULL DEFAULT 0 CHECK (xp BETWEEN 0 AND 300),
+  updated_at bigint NOT NULL,
+  PRIMARY KEY (user_id, day)
+);
+
+-- Written at event time, kept 30 days (purgeFeed). target_user is set for 'cheered' only.
+CREATE TABLE IF NOT EXISTS feed_events (
+  id          bigserial PRIMARY KEY,
+  actor       text NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  type        text NOT NULL,
+  payload     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  day         text NOT NULL,
+  target_user text REFERENCES users (id) ON DELETE CASCADE,
+  created_at  bigint NOT NULL
+);
+ALTER TABLE feed_events DROP CONSTRAINT IF EXISTS feed_events_type_check; -- replaced, so an earlier draft's narrower list is gone
+ALTER TABLE feed_events ADD CONSTRAINT feed_events_type_check CHECK (type IN ('lesson', 'lessons', 'streak', 'level', 'cheered'));
+CREATE INDEX IF NOT EXISTS feed_events_actor_idx ON feed_events (actor, created_at DESC);
+CREATE INDEX IF NOT EXISTS feed_events_target_idx ON feed_events (target_user, created_at DESC) WHERE target_user IS NOT NULL;
+CREATE INDEX IF NOT EXISTS feed_events_created_idx ON feed_events (created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS feed_events_cheer_key ON feed_events (actor, target_user, day) WHERE type = 'cheered';
+
+-- The three functions are internal helpers of this server (the table owner): nobody else may call them
+-- through Supabase's REST API. The roles only exist on Supabase, hence the guards.
+DO $$ BEGIN
+  REVOKE EXECUTE ON FUNCTION friend_lock_pair(text, text), friend_add_request(text, text, text, boolean, text, text, bigint, bigint, boolean), friend_accept(text, text, bigint, int) FROM PUBLIC;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE EXECUTE ON FUNCTION friend_lock_pair(text, text), friend_add_request(text, text, text, boolean, text, text, bigint, bigint, boolean), friend_accept(text, text, bigint, int) FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE EXECUTE ON FUNCTION friend_lock_pair(text, text), friend_add_request(text, text, text, boolean, text, text, bigint, bigint, boolean), friend_accept(text, text, bigint, int) FROM authenticated;
+  END IF;
+END $$;
+
 -- Supabase also publishes the public schema through its REST API. Row Level Security with no
 -- policies closes that door: only this server (connecting as the table owner) reads the data.
 ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
@@ -386,6 +582,15 @@ ALTER TABLE telegram_link_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE shares ENABLE ROW LEVEL SECURITY;
 ALTER TABLE channel_posts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grammar_state ENABLE ROW LEVEL SECURITY;
+ALTER TABLE friend_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE username_reservations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE friend_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE friend_memory ENABLE ROW LEVEL SECURITY;
+ALTER TABLE friendships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE friend_blocks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE friend_cheers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE xp_days ENABLE ROW LEVEL SECURITY;
+ALTER TABLE feed_events ENABLE ROW LEVEL SECURITY;
 
 INSERT INTO settings (key, value) VALUES ('schema_version', '${SCHEMA_VERSION}')
   ON CONFLICT (key) DO UPDATE SET value = excluded.value;

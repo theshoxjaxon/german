@@ -10,7 +10,7 @@ import { map, type Observable } from 'rxjs';
 export class ResponseInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const res = context.switchToHttp().getResponse<Response>();
-    res.setHeader('Cache-Control', 'no-store');
+    if (!res.getHeader('Cache-Control')) res.setHeader('Cache-Control', 'no-store'); // friends routes set `private, no-store` first
     if (res.statusCode === 201) res.status(200);
     return next.handle().pipe(map((value) => (value === undefined && res.statusCode !== 204 ? { ok: true } : value)));
   }

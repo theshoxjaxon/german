@@ -10,6 +10,7 @@ import { CommonModule } from './common/common.module';
 import { CoursesModule } from './courses/courses.module';
 import { CronModule } from './cron/cron.module';
 import { DatabaseModule } from './database/database.module';
+import { FriendsModule } from './friends/friends.module';
 import { GrammarModule } from './grammar/grammar.module';
 import { HealthModule } from './health/health.module';
 import { MailModule } from './mail/mail.module';
@@ -40,6 +41,7 @@ import { WordsModule } from './words/words.module';
     WordsModule,
     CardsModule,
     CheersModule,
+    FriendsModule,
     ClassroomModule,
     TestsModule,
     GrammarModule,
