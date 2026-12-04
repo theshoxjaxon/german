@@ -15,6 +15,7 @@ import { AccountSheet, CheerSheet } from './AccountSheets';
 import { AiSheet } from './AiSheet';
 import { BrandMark } from './auth/AuthShell';
 import { ClassView } from './ClassView';
+import { STUDENT_CLASS_VISIBLE } from '@/lib/student-class';
 import { CoursePicker, CoursePill, CourseSheet } from './CourseViews';
 import { GuestActions, LockedView } from './GuestViews';
 import { ReviewSession } from './ReviewSession';
@@ -38,11 +39,11 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'study', label: 'Study', icon: 'cards' },
   { id: 'words', label: 'Words', icon: 'table' },
   { id: 'tests', label: 'Tests', icon: 'clipboard' },
-  { id: 'class', label: 'Class', icon: 'people' },
+  ...(STUDENT_CLASS_VISIBLE ? [{ id: 'class' as const, label: 'Class', icon: 'people' as const }] : []),
   { id: 'stats', label: 'Progress', icon: 'chart' },
 ];
 const DEFAULT_SORT: Sort = { key: 'source', dir: 'asc' };
-const isTab = (v: unknown) => v === 'study' || v === 'words' || v === 'tests' || v === 'class' || v === 'stats';
+const isTab = (v: unknown) => v === 'study' || v === 'words' || v === 'tests' || (v === 'class' && STUDENT_CLASS_VISIBLE) || v === 'stats';
 const isLayout = (v: unknown) => v === 'table' || v === 'gallery';
 const isSort = (v: unknown) =>
   !!v && typeof v === 'object' && (v as Sort).key in SORTS && ((v as Sort).dir === 'asc' || (v as Sort).dir === 'desc');
@@ -190,7 +191,7 @@ export default function KarteikastenApp({ urlCourse }: { urlCourse?: string }) {
 
   // /lets-study-together arrives as /german#study: open the Class tab (its study card opens the page)
   useEffect(() => {
-    if (window.location.hash === '#study') setTab('class');
+    if (STUDENT_CLASS_VISIBLE && window.location.hash === '#study') setTab('class');
   }, [setTab]);
 
   // Screen readers and the browser's spell checking follow the interface language.
@@ -279,11 +280,13 @@ export default function KarteikastenApp({ urlCourse }: { urlCourse?: string }) {
                 <section className="view" aria-label={t('Tests')}>{guest ? <LockedView feature="tests" /> : <TestsView active={tab === 'tests'} />}</section>
               </Activity>
             )}
-            <Activity mode={view('class')}>
-              <section className="view" aria-label={t('Class')}>
-                {guest ? <LockedView feature="class" /> : <ClassView active={tab === 'class'} />}
-              </section>
-            </Activity>
+            {STUDENT_CLASS_VISIBLE && (
+              <Activity mode={view('class')}>
+                <section className="view" aria-label={t('Class')}>
+                  {guest ? <LockedView feature="class" /> : <ClassView active={tab === 'class'} />}
+                </section>
+              </Activity>
+            )}
             <Activity mode={view('stats')}>
               <section className="view" aria-label={t('Progress')}>{guest ? <LockedView feature="stats" /> : <StatsView />}</section>
             </Activity>

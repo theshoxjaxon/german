@@ -13,7 +13,7 @@ export default function SignupPage({ searchParams }: PageProps<'/signup'>) {
       <Suspense fallback={null}>
         <SignedInRedirect searchParams={searchParams} />
       </Suspense>
-      <AuthShell title="Create your profile" lede="Free, and it takes a minute. Then study with everyone on the class leaderboard.">
+      <AuthShell title="Create your profile" lede="Free, and it takes a minute. Your streak and progress are saved on every device.">
         <GoogleButton />
         <SignupForm />
       </AuthShell>

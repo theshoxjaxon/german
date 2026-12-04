@@ -22,7 +22,7 @@ export function HomeAbout() {
         <h2 id="about-h">Nemis va ingliz tilini oʻzbekcha tarjima bilan oʻrganing</h2>
         <p className="about-lede">
           Karteikasten — til oʻrganuvchilar uchun bepul ilova: soʻzlarni kartochkalarda yodlang, imtihon formatidagi testlarni
-          ishlang va sinfdoshlaringiz bilan birga mashq qiling. Roʻyxatdan oʻtmasdan ham sinab koʻrish mumkin.
+          ishlang va doʻstlaringiz bilan birga mashq qiling. Roʻyxatdan oʻtmasdan ham sinab koʻrish mumkin.
         </p>
         <ul className="about-features">
           {FEATURES.map(([title, text]) => (

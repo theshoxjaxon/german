@@ -171,7 +171,7 @@ export interface AppData {
   words: Record<string, Word>;
   cards: Record<string, CardDoc>;
   prefs: Prefs;
-  cheers: Cheer[]; // cheers received and not yet seen
+  cheers?: Cheer[]; // cheers received and not yet seen (left out while the class layer is hidden)
   ai: boolean; // the AI word helper is switched on for this server (for everyone signed in)
   streak: { days: number; studiedToday: boolean }; // from the server: right across all your devices
   classLesson: string | null; // the lesson the class is on, set by the teacher

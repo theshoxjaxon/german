@@ -25,7 +25,7 @@ export function AccountView({ me }: { me: Me }) {
           <span className={`role-pill role-${me.teacher ? 'admin' : 'student'}`}>{t(me.role === 'admin' ? 'Admin · teacher' : me.teacher ? 'Teacher' : me.inClass ? 'Student' : 'Off the leaderboard')}</span>
         </div>
       </div>
-      {!me.email && <p className="hint">{t('Your email address stays private: classmates never see it.')}</p>}
+      {!me.email && <p className="hint">{t('Only you can see your email.')}</p>}
 
       <section className="account-sec" aria-labelledby="ways-h">
         <h2 id="ways-h">{t('How you log in')}</h2>

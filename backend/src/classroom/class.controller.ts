@@ -1,8 +1,10 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, UseGuards } from '@nestjs/common';
+import { StudentClassGuard } from '@api/common/student-class.guard';
 import { CurrentUser } from '@api/auth/auth.decorators';
 import type { UserRow } from '@api/users/users.repository';
 import { ClassroomRepository } from './classroom.repository';
 
+@UseGuards(StudentClassGuard)
 @Controller('class')
 export class ClassController {
   constructor(private readonly classroom: ClassroomRepository) {}
