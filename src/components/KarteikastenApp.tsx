@@ -1,9 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CourseLangContext } from '@/lib/client/course';
-import { tick, useLocalState } from '@/lib/client/hooks';
+import { tick, useLocalState, useNow } from '@/lib/client/hooks';
 import { useT } from '@/lib/client/i18n';
 import { store, useStore } from '@/lib/client/store';
 import { langOf } from '@/lib/courses';
@@ -28,6 +29,10 @@ import { ImportSheet } from './ImportSheet';
 import { DEFAULT_FIELDS, WordsView, isFieldList } from './WordsView';
 import { WordSheet } from './WordSheet';
 import { goal, visitParams } from '@/lib/client/metrica';
+import { badgeText, refreshBadge, refreshMe, useFriendsMe } from '@/lib/client/friends';
+import { usernameRowHidden } from '@/lib/friends';
+import { UsernamePicker } from './friends/UsernamePicker';
+import { LoginGate } from './friends/LoginGate';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'study', label: 'Study', icon: 'cards' },
@@ -63,6 +68,10 @@ export default function KarteikastenApp({ urlCourse }: { urlCourse?: string }) {
   const hasTests = (course?.tests ?? 0) > 0; // the Tests tab is there only for courses with mock tests
   const tab: Tab = savedTab === 'tests' && !hasTests ? 'study' : savedTab;
   const studied = langOf(course); // one object per language, so this only changes with the course
+  const friends = useFriendsMe();
+  const clock = useNow();
+  const [laterAt, setLaterAt] = useLocalState<number | null>('kk.username.later', null, (v) => v === null || typeof v === 'number');
+  const [pickingName, setPickingName] = useState(false);
   const [sheet, setSheet] = useState<SheetSpec | null>(null);
   const [sheetClosing, setSheetClosing] = useState(false);
   const [review, setReview] = useState<{ first: QueueItem | null; startedAt: number } | null>(null);
@@ -142,9 +151,23 @@ export default function KarteikastenApp({ urlCourse }: { urlCourse?: string }) {
       url.searchParams.delete('joined');
       window.history.replaceState(null, '', url.pathname + url.search + url.hash); // first, so the goal carries the clean address
       goal('signup', { method: joined });
+      queueMicrotask(() => setPickingName(true)); // a new profile picks its username right after sign-up (Google too)
     }
   }, [opened]);
   const signedIn = !!me;
+  // The Friends entry: who I am to the friends layer, and the badge. On load, on focus and when the tab is shown again, never on a timer.
+  useEffect(() => {
+    if (!signedIn) return;
+    void refreshMe();
+    void refreshBadge();
+    const again = () => { if (!document.hidden) void refreshBadge(); };
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('focus', again);
+    return () => {
+      document.removeEventListener('visibilitychange', again);
+      window.removeEventListener('focus', again);
+    };
+  }, [signedIn]);
   const isTeacher = !!me?.teacher;
   useEffect(() => {
     if (opened && courseId) visitParams({ course: courseId, ui_lang: lang, signed_in: signedIn, teacher: isTeacher });
@@ -218,6 +241,14 @@ export default function KarteikastenApp({ urlCourse }: { urlCourse?: string }) {
               <span className="appbar-word">Karteikasten</span>
             </span>
             <CoursePill />
+            {me ? (
+              <Link className="icon-btn fr-entry" href="/friends" prefetch={false} aria-label={friends.badge > 0 ? t('Friends. Requests: {n}', { n: friends.badge }) : t('Friends')}>
+                <Icon name="people" />
+                {friends.badge > 0 && <span className="fr-badge" aria-hidden="true">{badgeText(friends.badge)}</span>}
+              </Link>
+            ) : (
+              <button className="icon-btn fr-entry" aria-label={t('Friends')} onClick={() => openSheet({ kind: 'friends-gate' })}><Icon name="people" /></button>
+            )}
             {me && (
               <button className="appbar-user" onClick={() => openSheet({ kind: 'account' })} aria-label={t('Your profile, {name}', { name: me.displayName })}>
                 <span className="appbar-name">{me.displayName.split(' ')[0]}</span>
@@ -229,7 +260,15 @@ export default function KarteikastenApp({ urlCourse }: { urlCourse?: string }) {
           <main className="views">
             {picking && <section className="view"><CoursePicker /></section>}
             <Activity mode={view('study')}>
-              <section className="view" aria-label={t('Study')}><StudyView /></section>
+              <section className="view" aria-label={t('Study')}>
+                {me && friends.status === 'ready' && !friends.me?.username && !usernameRowHidden(laterAt, clock) && (
+                  <div className="fr fr-uname-row" style={{ minHeight: 0, background: 'var(--surface)', padding: '8px 8px 8px 16px' }}>
+                    <span>{t('Pick a username so friends can find you.')}</span>
+                    <button className="btn" onClick={() => setPickingName(true)}>{t('Pick a username')}</button>
+                  </div>
+                )}
+                <StudyView />
+              </section>
             </Activity>
             {/* Guests practise the flashcards and browse the words (read-only); Class and Progress come with a free profile. */}
             <Activity mode={view('words')}>
@@ -268,6 +307,7 @@ export default function KarteikastenApp({ urlCourse }: { urlCourse?: string }) {
 
         {review && <ReviewSession first={review.first} startedAt={review.startedAt} onClose={endReview} />}
         {sheet && <SheetHost spec={sheet} />}
+        {pickingName && <div className="fr" style={{ minHeight: 0, background: 'transparent', padding: 0 }}><UsernamePicker onClose={() => setPickingName(false)} onLater={() => { setLaterAt(Date.now()); setPickingName(false); }} onDone={() => { setPickingName(false); void refreshMe(); }} /></div>}
         <div className={`toast${toastState.visible ? ' show' : ''}`} role="status" aria-live="polite">
           {t(toastState.message)}
         </div>
@@ -302,5 +342,7 @@ function SheetHost({ spec }: { spec: SheetSpec }) {
       return <CheerSheet to={spec.to} />;
     case 'course':
       return <CourseSheet />;
+    case 'friends-gate':
+      return <LoginGate />;
   }
 }

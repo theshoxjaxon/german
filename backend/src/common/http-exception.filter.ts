@@ -8,7 +8,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const res = host.switchToHttp().getResponse<Response>();
-    res.setHeader('Cache-Control', 'no-store');
+    if (!res.getHeader('Cache-Control')) res.setHeader('Cache-Control', 'no-store'); // friends routes set `private, no-store` first
     if (exception instanceof HttpException) {
       const body = exception.getResponse();
       const message = typeof body === 'string' ? body : Array.isArray((body as { message?: unknown }).message) ? String((body as { message: string[] }).message[0]) : String((body as { message?: unknown }).message ?? exception.message);

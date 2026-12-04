@@ -5,6 +5,7 @@ import { useActionState, useEffect, useRef, useState, type FormEvent } from 'rea
 import type { z } from 'zod';
 import { forgotPassword, login, resendConfirmation, resetPassword, signup, type FormState } from '@/app/actions/auth';
 import { forgotSchema, formValues, loginSchema, parseForm, resetSchema, signupSchema, type FieldErrors } from '@/lib/auth-schemas';
+import { resetFriends } from '@/lib/client/friends';
 import { useClientValue } from '@/lib/client/hooks';
 import { useT } from '@/lib/client/i18n';
 import { noteVisit, visitorId } from '@/lib/client/visitor';
@@ -94,6 +95,7 @@ export function FormError({ message }: { message?: string }) {
 }
 
 export function LoginForm() {
+  useEffect(() => resetFriends(), []); // a different person may be about to sign in: never show the last one's friends data
   const [state, action, pending] = useActionState<FormState, FormData>(login, {});
   const { ref, onSubmit, errors: e, formError } = useCheckedForm(loginSchema, ['email', 'password'], state);
   const next = useClientValue(readNext, '/');
@@ -150,6 +152,7 @@ function CheckInbox({ email, onBack }: { email: string; onBack: () => void }) {
 }
 
 export function SignupForm() {
+  useEffect(() => resetFriends(), []); // a different person may be about to sign in: never show the last one's friends data
   const [state, action, pending] = useActionState<FormState, FormData>(signup, {});
   const { ref, onSubmit, errors: e, formError } = useCheckedForm(signupSchema, ['name', 'email', 'password', 'confirm'], state);
   const visitor = useClientValue(visitorId, null); // links this browser's guest visits to the new profile

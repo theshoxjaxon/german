@@ -35,8 +35,8 @@ export const GOALS = {
 } as const;
 export type Goal = keyof typeof GOALS;
 
-/** Paths where the tag never loads: admin pages (students' emails), the account page, password pages. */
-export const isExcluded = (path: string) => /^\/(admin|account|reset-password|forgot-password)(\/|$)/.test(path);
+/** Paths where the tag never loads: admin pages (students' emails), the account page, password pages, and every friends page (friends, profiles, invite links, me). */
+export const isExcluded = (path: string) => /^\/(admin|account|reset-password|forgot-password|invite|u|friends|me)(\/|$)/.test(path);
 
 /** The address Metrica gets: no query string, except campaign tags. */
 export function cleanUrl(href: string): string {

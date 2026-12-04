@@ -15,8 +15,8 @@ const hashKey = (key: string) => createHash('sha256').update(key).digest('hex');
 export class RateLimiter {
   constructor(private readonly database: Database, private readonly ctx: RequestContext) {}
 
-  /** Count one attempt. True if it is allowed, false once the limit is reached. One round trip. */
-  async hit(key: string, max: number, windowMs: number, now = Date.now()): Promise<boolean> {
+  /** Count one attempt and return how many are in the window now. One round trip. */
+  async count(key: string, windowMs: number, now = Date.now()): Promise<number> {
     const db = await this.database.get();
     const r = await db.query<{ hits: number }>(
       `INSERT INTO rate_limits (key, hits, reset_at) VALUES ($1, 1, $3)
@@ -28,7 +28,18 @@ export class RateLimiter {
     );
     // Housekeeping now and then: windows that are over count for nothing
     if (Math.random() < 0.02) await db.query('DELETE FROM rate_limits WHERE reset_at <= $1', [now]);
-    return Number(r.rows[0]?.hits ?? 1) <= max;
+    return Number(r.rows[0]?.hits ?? 1);
+  }
+
+  /** Count one attempt. True if it is allowed, false once the limit is reached. */
+  async hit(key: string, max: number, windowMs: number, now = Date.now()): Promise<boolean> {
+    return (await this.count(key, windowMs, now)) <= max;
+  }
+
+  /** Forget a key's counter (a reset invite link starts from zero). */
+  async reset(key: string): Promise<void> {
+    const db = await this.database.get();
+    await db.query('DELETE FROM rate_limits WHERE key = $1', [hashKey(key)]);
   }
 
   /** Count one attempt for this client's address: `scope:ip` is the usual key. */

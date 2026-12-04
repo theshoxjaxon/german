@@ -306,7 +306,9 @@ Copy `.env.example` to `.env.local`. Only `DATABASE_URL` is required.
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | – | Google OAuth Web client ID. Turns on **Continue with Google**. Public; needs a rebuild to change. |
 | `RESEND_API_KEY` | – | Sends the sign-up confirmation and password emails. Secret. Without it, development prints the link in the terminal. |
 | `EMAIL_FROM` | `Karteikasten <onboarding@resend.dev>` | The sender of password emails; its domain must be verified in Resend. |
-| `APP_URL` | Vercel's production domain | The site's address for links in emails. |
+| `APP_URL` | Vercel's production domain | The site's address for links in emails and friend invite links. Set it on the API project in production (the web app's address). |
+| `API_URL` | `http://localhost:4000` | The API's address. **Set it on the web project in production**: the proxy calls it directly for `/u/*`, and the rewrite behind `/api/*` uses it. |
+| `INVITE_SECRET` | random, kept in the database | 32+ random bytes (`openssl rand -base64 48`) the friend invite codes are derived from. **Set it on the API project in production.** Changing it re-issues each person's link and the old ones stop working. |
 | `APP_TIMEZONE` | `Asia/Tashkent` | When a "day" starts for streaks and daily active users, and the hours of *Let's study together*. |
 | `CRON_SECRET` | – | Any long random value. Vercel sends it to `/api/cron/study`, the Sunday job that makes the study groups, and `/api/cron/daily`, the evening Telegram reminders. Without it the groups are made on the first visit after Sunday 18:00, and no reminders go out. |
 | `TELEGRAM_BOT_TOKEN` | – | From @BotFather. Turns on the Telegram reminder (with the two below). Never sent to the browser. |
@@ -319,6 +321,13 @@ Copy `.env.example` to `.env.local`. Only `DATABASE_URL` is required.
 | `NEXT_PUBLIC_YANDEX_METRICA_ID` | – | Your Yandex Metrica tag number. Turns Metrica on (rebuild needed). |
 | `NEXT_PUBLIC_YANDEX_WEBVISOR` | – | `1` turns on Session Replay. Off by default; see *Yandex Metrica → Privacy*. |
 | `COOKIE_SECURE` | auto | Force `true`/`false`. By default the session cookie is Secure whenever the site is on HTTPS. |
+
+## Friends
+
+Friends live under `/friends`, `/me`, `/u/<username>` and `/invite`; they are kept out of search engines and Metrica. Two trade-offs worth knowing:
+
+- **Cost of the friend check.** `/u/<username>` is decided in the web proxy before the page streams, and each navigation makes 2 API calls (who am I, and is this a friend). Every answer takes at least 300 ms, friend or not, so the page can't be used to guess usernames.
+- **Fail-closed 404.** If the API doesn't answer within 2 s, or its flood limit (`floodLimit`, 300 requests per minute per IP) is hit, the visitor gets the same 404 a stranger would. Behind a shared NAT (a school or office on one IP) a real friend can therefore see a false 404 for a minute. This is deliberate: any other answer would reveal who is a friend.
 
 ## Roles and privacy
 
