@@ -13,14 +13,18 @@ _Maintained by the Team Lead. Updated after every milestone. Read this first in 
 - Phase 1 backend `backend/src/friends/` (28 endpoints, 9 tables, schema v24): QA PASS after one fix round (shadow-request oracle in `declined/allow` closed). 6 stale `server.test.ts` expectations (word count 859 -> 984) fixed.
 - Phase 2 first build: friends UI (`/friends`, `/friends/add`, `/u/[username]`, `/invite`, `/me/settings`, proxy, headers, 135 UZ strings, QR encoder). Friends sits next to the old Class tab.
 
+- Phase 2 fix round (a11y/spec MAJORs) done, committed 7560e7a.
+- **Class-hide (privacy):** students/guests no longer see other users. `/api/class|cheers|study` 404 for non-admins, `cheers: []` kept in /api/state for old clients, Class tab/leaderboard/cheer UI removed, copy neutralised. Switch `STUDENT_CLASS_VISIBLE` (backend/src/common/student-class.guard.ts + src/lib/student-class.ts). QA: no leak; 1 MAJOR (old-client compat) fixed. Commit 54de5b3.
+- **Deployed to production 2026-12-04:** main 56db25e (friends layer + class-hide), web+API READY on Vercel; guest smoke checks OK. Owner approved the merge.
+
 ### In Progress
-- Phase 2 fix round (5 MAJOR a11y/spec findings + minors) by `fullstack-dev`
+- (none)
 
 ### In QA
 - (none)
 
 ### Todo
-- Phase 2 re-verify by `qa-reviewer`
+- Signed-in smoke test on production (two accounts, >=24h old, verified email) + set INVITE_SECRET on german-api
 - Phase 3: Learn path, XP, levels, hearts, streak rewards, XP/feed event producers, 4-tab nav (Learn/Practice/Friends/Me), /me profile, achievements, desktop rail, undo for decline/cancel
 - Phase 4 (DESTRUCTIVE, needs owner OK + DB backup first): remove class/cheers/study code and tables, auto-join, Telegram link-ups; README rewrite
 - Staging deploy and checks on Vercel/Supabase (needs `INVITE_SECRET`, `API_URL`, `APP_URL`, `CRON_SECRET`)
